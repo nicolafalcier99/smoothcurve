@@ -4,7 +4,7 @@
 // the few places that take typed text are real edit fields laid over it. EffectCraft re-runs
 // onDraw after every handler, so the code below only changes `state` and the draw follows.
 
-var SMOOTHCURVE_VERSION = "1.2.0";
+var SMOOTHCURVE_VERSION = "1.2.1";
 
 // ------------------------------------------------------------------ text metrics
 // EffectCraft draws ScriptUI text in Inter Regular, top-left anchored, and its measureString is
@@ -97,6 +97,13 @@ var ZOOM_DRAG = 120;
 // Holding a zoom button keeps going: after ZOOM_HOLD ms, one step every ZOOM_EVERY ms.
 var ZOOM_HOLD = 380;
 var ZOOM_EVERY = 110;
+// The mouse wheel, where EffectCraft sends it to panels: one row of presets per WHEEL_ROW pixels
+// of scroll (about one notch of a wheel), and over the graph a factor of e of zoom per
+// ZOOM_WHEEL pixels. A pinch comes as a wheel with ctrlKey and deltaY = -100 ln(scale), so
+// ZOOM_PINCH = 100 makes the graph follow the fingers.
+var WHEEL_ROW = 40;
+var ZOOM_WHEEL = 300;
+var ZOOM_PINCH = 100;
 var GRAPH_PAD = 13;
 var LOCKS = [
   ["length", "Length", "Keep the handle's length while dragging (or hold Ctrl / Cmd)"],
@@ -870,20 +877,39 @@ function buildPanel(thisObj) {
     } else {
       var list = shownPresets();
       m.list = list;
-      m.gap = mode === "strip" ? 3 : 6;
-      // In the strip a tile is as tall as the strip (up to 30 px, then more rows fit).
-      var stripH = mode === "strip" ? clamp((h || 30) - 2, 14, 30) : 0;
-      var want = mode === "strip" ? Math.round(stripH * 1.25) : 68;
-      m.perRow = Math.max(1, Math.floor((w + m.gap) / (want + m.gap)));
-      m.tw = Math.floor((w - (m.perRow - 1) * m.gap) / m.perRow);
-      m.th = mode === "strip" ? stripH : clamp(Math.round(m.tw * 0.46), 22, 34);
       m.count = list.length;
-      // A low grid shows two rows of lower tiles rather than one row over a gap.
-      var two = Math.floor(((h || 0) + 6) / 2) - 21;
-      if (mode !== "strip" && m.count > m.perRow && two >= 22 && two < m.th) m.th = two;
+      if (mode !== "strip") {
+        // Your own curves: the same columns and tiles as the built-in easings, three to each
+        // family's place. A name is too long for a tile this small; it is the tooltip, and the
+        // rename row shows the selected one.
+        var mm = mineMeasure(w, h, m.count);
+        m.labels = false;
+        m.perRow = mm.perRow, m.tw = mm.tw, m.th = mm.th, m.gap = mm.gap;
+        m.rowH = mm.rowH;
+        m.rows = Math.ceil(m.count / m.perRow);
+        return m;
+      }
+      m.gap = 3;
+      // In the strip a tile is as tall as the strip (up to 30 px, then more rows fit).
+      var stripH = clamp((h || 30) - 2, 14, 30);
+      m.perRow = Math.max(1, Math.floor((w + m.gap) / (Math.round(stripH * 1.25) + m.gap)));
+      m.tw = Math.floor((w - (m.perRow - 1) * m.gap) / m.perRow);
+      m.th = stripH;
     }
     m.rowH = m.th + (m.labels ? 21 : 3);
     m.rows = Math.ceil(m.count / m.perRow);
+    return m;
+  }
+
+  // The grid of your own curves: as many columns as the built-in easings show (three tiles for
+  // each family), tiles as wide as theirs and spread evenly over the width. With room to spare
+  // the tiles grow taller, up to square, as the easings do.
+  function mineMeasure(w, h, count) {
+    var eg = easingsMeasure(w), m = { perRow: eg.perRow * 3, tw: eg.tw, th: eg.th };
+    m.gap = m.perRow > 1 ? clamp(Math.floor((w - m.perRow * m.tw) / (m.perRow - 1)), eg.tgap, eg.gap) : 0;
+    var rows = Math.max(1, Math.ceil((count || 0) / m.perRow));
+    if (h) m.th = clamp(Math.floor((h + m.gap) / rows) - m.gap, m.th, m.tw);
+    m.rowH = m.th + m.gap;
     return m;
   }
 
@@ -940,9 +966,9 @@ function buildPanel(thisObj) {
     // not jump when the tab changes.
     var eg = easingsMeasure(gridW);
     var gridWanted = eg.rows * eg.rowH - 6, gridMin = eg.rowH, gridTwo = Math.min(gridWanted, 2 * eg.rowH - 6);
-    // ...and for two rows of your own curves under the rename row, which are taller tiles.
-    var mineCols = Math.max(1, Math.floor((gridW + 6) / 74)), mineTw = Math.floor((gridW - (mineCols - 1) * 6) / mineCols);
-    gridWanted = Math.max(gridWanted, 2 * (clamp(Math.round(mineTw * 0.46), 22, 34) + 21) - 6 + 28);
+    // ...and for two rows of your own curves under the rename row.
+    var mg = mineMeasure(gridW);
+    gridWanted = Math.max(gridWanted, 2 * mg.rowH - mg.gap + 28);
     var GMIN = 88, GGOOD = 150, avail, graphH = 0, compact = false, editor = true;
     // The graph at its full size: a square box as wide as the column with the least headroom...
     var graphFull = Math.ceil((colW - 2 * GRAPH_PAD) * (1 + 2 * HEAD_MIN)) + 2 * GRAPH_PAD;
@@ -1543,7 +1569,7 @@ function buildPanel(thisObj) {
 
   function paintControls() {
     var items = [], i;
-    var tips = { "In": "Ease the incoming side of each selected keyframe (the curve's second handle)", "Out": "Ease the outgoing side of each selected keyframe (the curve's first handle)", "In-Out": "Ease both sides of each selected keyframe" };
+    var tips = { "In": "Ease the incoming side of each selected keyframe (the curve's second handle)", "Out": "Ease the outgoing side of each selected keyframe (the curve's first handle)", "In-Out": "Ease the whole curve between selected keyframes, or both sides of a single one" };
     for (i = 0; i < MODES.length; i++) {
       (function (m) {
         items.push({ id: "mode:" + m, label: m, choice: state.mode === m, tip: tips[m], click: function () { state.mode = m; persist(); } });
@@ -1714,7 +1740,7 @@ function buildPanel(thisObj) {
       drawText("No curve in " + lib().name + " is named like that.", g.x, g.y + 2, 11, COLORS.faint, "l", g.w);
       return;
     }
-    var slack = m.labels ? 6 : 3;                // the space under the last row is not needed
+    var slack = m.labels ? 6 : m.grouped || mode === "strip" ? 3 : m.gap; // the space under the last row is not needed
     var visible = Math.max(1, Math.floor((g.h + slack) / m.rowH));
     if (m.rows > visible) {
       // A scroll bar is needed: it takes 9 px, so measure again in the narrower space.
@@ -1722,7 +1748,7 @@ function buildPanel(thisObj) {
       visible = Math.max(1, Math.floor((g.h + slack) / m.rowH));
     }
     // A single row that is shorter than its space sits in the middle of it (the strip).
-    var lift = !m.labels && visible === 1 ? Math.max(0, Math.round((g.h - m.th) / 2)) : 0;
+    var lift = mode === "strip" && visible === 1 ? Math.max(0, Math.round((g.h - m.th) / 2)) : 0;
     var maxScroll = Math.max(0, m.rows - visible);
     state.scroll = clamp(Math.round(state.scroll), 0, maxScroll);
     L.maxScroll = maxScroll;
@@ -1957,8 +1983,8 @@ function buildPanel(thisObj) {
         state.hoverBezier = null;
       } else if (h.id === "graph" && nearest > 26 * 26) {
         // The empty graph, clear of the handles (a press just beside one is a missed grab):
-        // a drag up or down zooms, a double-click goes back to the full size. No wheel or
-        // pinch reaches a panel in EffectCraft 0.24.1, so this is the zoom without steps.
+        // a drag up or down zooms, a double-click goes back to the full size. In EffectCraft
+        // 0.24.1 no wheel or pinch reaches a panel, so there this is the zoom without steps.
         if (e.detail >= 2) {
           state.zoom = 1;
           persist();
@@ -1969,8 +1995,8 @@ function buildPanel(thisObj) {
     } else if (h && h.down) {
       h.down(e, pointer[0], pointer[1]);
     } else if (h && h.id.indexOf("tile:") === 0 && L.maxScroll > 0) {
-      // No mouse wheel reaches a panel, so the tiles drag their list: a press that moves up or
-      // down scrolls by whole rows and is no longer a click.
+      // The tiles also drag their list (in EffectCraft 0.24.1 no mouse wheel reaches a panel):
+      // a press that moves up or down scrolls by whole rows and is no longer a click.
       state.gridPress = { y: pointer[1], scroll: state.scroll, rowH: L.gridRowH, max: L.maxScroll, moved: false };
     }
   }));
@@ -2072,6 +2098,55 @@ function buildPanel(thisObj) {
     state.hoverBezier = null;
   }));
 
+  // The mouse wheel or a two-finger swipe: over the presets it scrolls them, over the graph it
+  // zooms, and so does a pinch. EffectCraft 0.24.1 sends panels no wheel, so there this listener
+  // is never called and the presets scroll by dragging; a build that sends `wheel` (as a
+  // browser's WheelEvent) gets both.
+  var wheelRest = 0, wheelSave = null;
+  function inside(r, x, y) {
+    return !!r && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+  }
+  canvas.addEventListener("wheel", guarded(function (e) {
+    if (e.target !== canvas || L.mode === "sheet" || state.drag || state.scrolling || state.zoomDrag || state.gridPress) return;
+    var x = e.clientX, y = e.clientY;
+    if (!e.ctrlKey && inside(L.grid, x, y)) {
+      if (!(L.maxScroll > 0)) return;
+      wheelRest += e.deltaY;
+      var rows = wheelRest > 0 ? Math.floor(wheelRest / WHEEL_ROW) : Math.ceil(wheelRest / WHEEL_ROW);
+      if (!rows) return;
+      wheelRest -= rows * WHEEL_ROW;
+      var to = clamp(state.scroll + rows, 0, L.maxScroll);
+      if (to === state.scroll) wheelRest = 0;      // at an end: no scroll is kept for later
+      state.scroll = to;
+      // The tile under the pointer is another one now; the next move finds it.
+      state.hover = null;
+      state.hoverBezier = null;
+      return;
+    }
+    if (L.mode !== "presets" && L.mode !== "strip" && inside(L.graph, x, y)) {
+      var z = clamp(state.zoom * Math.exp(-e.deltaY / (e.ctrlKey ? ZOOM_PINCH : ZOOM_WHEEL)), ZOOM_MIN, 1);
+      if (z === state.zoom) return;
+      // Zooming in, a step that ends just short of the full size goes all the way; zooming out,
+      // a trackpad's small steps (a few pixels each) must not be rounded back to it.
+      state.zoom = z > state.zoom && z > 0.985 ? 1 : z;
+      saveSoon();
+    }
+  }));
+  // A wheel zoom is saved once the wheel stops, not on every step of it.
+  function saveSoon() {
+    if (wheelSave !== null) return;
+    try {
+      wheelSave = app.scheduleTask("if ($.global.__smoothCurveSave) $.global.__smoothCurveSave();", 500, false);
+    } catch (e) {
+      wheelSave = null;
+      persist();
+    }
+  }
+  $.global.__smoothCurveSave = guarded(function () {
+    wheelSave = null;
+    persist();
+  });
+
   canvas.onDraw = function () {
     if (!L) return;
     G = this.graphics;
@@ -2100,6 +2175,10 @@ function buildPanel(thisObj) {
       closeEntry();
       stopZoom();
       if (ballTask !== null) app.cancelTask(ballTask);
+      if (wheelSave !== null) {
+        app.cancelTask(wheelSave);
+        persist();
+      }
     } catch (e) {}
   };
 

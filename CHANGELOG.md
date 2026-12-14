@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.1 (2026-11-20)
+
+- Fixed: a curve applied to two neighbouring keyframes also changed the segments on their
+  other sides. With three keyframes, slow-fast on the first two and then fast-slow on the last
+  two turned the first segment into a slow-slow curve instead of giving an S. Now, when a
+  selected keyframe's neighbour is selected too, only the segments between selected keyframes
+  change. A keyframe selected on its own is still eased on both sides.
+- The mouse wheel, where EffectCraft passes it to panels: over the presets it scrolls them (one
+  row per notch, or a two-finger swipe), over the graph it zooms, and a pinch zooms too. The
+  panel itself stays still. EffectCraft 0.24.1 does not pass the wheel yet (issue #3065), so there
+  nothing changes: drag the tiles or the bar, and drag the empty graph to zoom.
+- Mine shows your curves in the same columns and tiles as the built-in easings (nine to a row in
+  a docked panel) instead of a few wide, low tiles with a name under each. A curve's name is in
+  its tooltip and, once selected, in the row above the tiles.
+
 ## 1.2.0 (2026-11-17)
 
 From the first user's notes on 1.1.0.

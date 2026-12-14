@@ -9,7 +9,7 @@ selected keyframes in one undo step.
 *The picture is drawn from the panel's own drawing commands by `tools/render.py`, with the font
 EffectCraft uses.*
 
-Free to use, change and share (MIT or Apache-2.0). Version 1.2.0, built and tested for
+Free to use, change and share (MIT or Apache-2.0). Version 1.2.1, built and tested for
 EffectCraft 0.24.1 on macOS. It has not been tried on Windows or Linux yet: if you try it there,
 an issue saying what happened is welcome.
 
@@ -40,8 +40,11 @@ save a library file.
 
 - **Ease** chooses the sides of each selected keyframe: In (the incoming side, the curve's second
   handle), Out (the outgoing side, its first handle) or In-Out (both). The handle that is not used
-  is drawn faint. A keyframe is eased on a side when it has a neighbour there, so a single
-  selected keyframe works too.
+  is drawn faint.
+- With neighbouring keyframes selected, only the segments between them change. So a curve on
+  keyframes 1 and 2, then another on 2 and 3, gives each segment its own curve: slow-fast, then
+  fast-slow, makes an S. A selected keyframe with no selected neighbour is eased on both sides
+  (each side that has a keyframe), so a single selected keyframe works too.
 - **Lock** switches, or keys held while dragging: Shift snaps the handle to the floor or ceiling,
   Ctrl / Cmd keeps its length, Alt keeps its angle, Ctrl / Cmd + Shift moves both handles
   symmetrically. Shift, Alt or Ctrl / Cmd while clicking a tile sets In, Out or In-Out.
@@ -58,6 +61,9 @@ save a library file.
   button to keep going). The zoom stays where you put it, also at the next launch.
 - The graph comes before the presets. When the panel is not tall enough for both, the presets
   keep two rows and scroll: drag the bar beside them, or drag the tiles themselves up and down.
+- Where EffectCraft passes the mouse wheel to panels (not yet in 0.24.1, see Limits), the wheel
+  or a two-finger swipe over the presets scrolls them, one row per notch, and over the graph it
+  zooms. A pinch on the graph zooms too.
 - The dots under the graph show the speed: twelve moments evenly spaced in time, close together
   where the motion is slow. Click them to watch a ball run the curve.
 
@@ -87,9 +93,12 @@ press Load file.
 - Auto-apply applies when the handle is let go, not while it moves. In EffectCraft 0.24.1 every
   change a panel makes between two mouse events is its own undo step, so applying on the way
   would fill the undo history with one drag.
-- Nothing in the panel follows the mouse wheel or a two-finger swipe: EffectCraft 0.24.1 sends a
-  script panel no wheel, pinch or key events. So the presets scroll by dragging the tiles or the
-  bar, and the graph zooms by dragging.
+- In EffectCraft 0.24.1 nothing in the panel follows the mouse wheel or a two-finger swipe: it
+  sends a script panel no wheel, pinch or key events. So there the presets scroll by dragging the
+  tiles or the bar, and the graph zooms by dragging. The panel already listens for a `wheel`
+  event shaped like a browser's (`deltaX`, `deltaY` in pixels, a pinch as `ctrlKey`), the form
+  asked for in EffectCraft issue #3065, so it scrolls and zooms by wheel in a build that sends
+  one.
 - What you type, you type in a small floating window, not in the panel: the numbers, a curve's
   name, the search, import and export. In EffectCraft 0.24.1 a docked panel that holds a real
   text field gets the dock's two scroll bars for good and can be slid about by a few pixels (the
@@ -117,7 +126,7 @@ docs/            notes on writing a custom-drawn ScriptUI panel for EffectCraft 
 
 ```sh
 python3 -I build.py                       # src/ -> dist/SmoothCurve.jsx
-python3 -I tests/run.py                   # 1113 checks, about 50 seconds
+python3 -I tests/run.py                   # 1147 checks, about 50 seconds
 ```
 
 The tests need `effectcraft-cli` 0.24.1: set `EFFECTCRAFT_CLI` to it, put it on the `PATH`, or

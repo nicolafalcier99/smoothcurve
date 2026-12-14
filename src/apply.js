@@ -5,16 +5,19 @@
 // github.com/storytold/effectcraft; original work by the EffectCraft contributors, licensed
 // MIT OR Apache-2.0; the pinned copy is vendor/EasePresets.v0.24.1.jsx). They are unchanged
 // except for one thing: the undo step's name is UNDO_NAME instead of "Apply Ease Preset".
-// tests/check_vendor.py compares them with the pinned copy.
+// tests/check_vendor.py compares them with the pinned copy. applyCurve, below the vendored
+// part, is the upstream function with one change: which sides of the selected keys it eases.
 //
 // What they do (from the upstream file): a curve is the out side of a segment's first key and
 // the in side of its second: influence in percent of the segment, and speed relative to the
 // segment's average speed (1 = as fast as a straight line, 0 = at rest). Applied to selected
 // keyframes, In eases each key's incoming side with the curve's in side, Out its outgoing side
-// with the curve's out side, In-Out both: a side is eased when it has a neighbouring key
-// (selected or not; the neighbour isn't changed), its speeds scaled to the segment on that side:
-// per dimension, along the motion path for spatial properties, or as overall progress for
-// shapes. Roving keys are skipped. Everything happens in one undo step.
+// with the curve's out side, In-Out both, its speeds scaled to the segment on that side: per
+// dimension, along the motion path for spatial properties, or as overall progress for shapes.
+// Upstream eases every side that has a neighbouring key, selected or not. SmoothCurve eases
+// only the segments between selected keys when a key's neighbour is selected too, so each
+// segment keeps the curve it was given; a key with no selected neighbour eases both sides, as
+// upstream. Roving keys are skipped. Everything happens in one undo step.
 
 var UNDO_NAME = "SmoothCurve Ease";
 var MIN_INFLUENCE = 0.1;     // percent: the smallest influence a keyframe ease takes
@@ -135,38 +138,6 @@ function eases(s, speed, influence) {
   return out;
 }
 
-// Ease the sides `mode` names ("In", "Out" or "In-Out") of every selected keyframe with `c`, in
-// one undo step: a side with a neighbouring key, scaled to the segment on that side. Returns
-// {eased, roving}: the number of keyframes eased, and of selected roving keyframes skipped.
-function applyCurve(c, mode, interpolation) {
-  var keyed = selectedKeyed(), sides = [], keys = 0, roving = 0;
-  var doIn = mode !== "Out", doOut = mode !== "In";
-  // Every side and its eases first: the segments are measured before any key changes.
-  for (var i = 0; i < keyed.length; i++) {
-    var p = keyed[i].prop;
-    for (var j = 0; j < keyed[i].keys.length; j++) {
-      var k = keyed[i].keys[j], before = sides.length;
-      if (p.keyRoving(k)) {
-        roving++;
-        continue;
-      }
-      var s = doIn && k > 1 ? slopes(p, k - 1) : null;
-      if (s || (doIn && interpolation === LINEAR)) sides.push({ prop: p, key: k, out: false, eases: s ? eases(s, c.inSpeed, c.inInfluence) : p.keyInTemporalEase(k) });
-      s = doOut && k < p.numKeys ? slopes(p, k) : null;
-      if (s || (doOut && interpolation === LINEAR)) sides.push({ prop: p, key: k, out: true, eases: s ? eases(s, c.outSpeed, c.outInfluence) : p.keyOutTemporalEase(k) });
-      if (sides.length > before) keys++;
-    }
-  }
-  if (!sides.length) return { eased: 0, roving: roving };
-  app.beginUndoGroup(UNDO_NAME);
-  try {
-    for (var e = 0; e < sides.length; e++) easeSide(sides[e].prop, sides[e].key, sides[e].out, sides[e].eases, interpolation);
-  } finally {
-    app.endUndoGroup();
-  }
-  return { eased: keys, roving: roving };
-}
-
 // The curve between the first selected pair of keyframes (measured on the dimension that
 // changes most); null for holds and segments whose value doesn't change.
 function captureCurve() {
@@ -186,6 +157,48 @@ function captureCurve() {
 }
 
 // ---- end of vendored code ------------------------------------------------------------------
+
+// Ease the sides `mode` names ("In", "Out" or "In-Out") of the selected keyframes with `c`, in
+// one undo step, each side scaled to the segment on that side. A key whose neighbour is
+// selected too eases only the sides that face a selected neighbour, so a curve applied to keys
+// 2 and 3 changes the segment between them and leaves 1 → 2 and 3 → 4 as they were. A key
+// with no selected neighbour eases every side that has a key. Returns {eased, roving}: the
+// number of keyframes eased, and of selected roving keyframes skipped.
+// Changed from applyCurve in Ease Presets.jsx, which eases every side of each selected key
+// that has a neighbour, selected or not; the rest of it is the same.
+function applyCurve(c, mode, interpolation) {
+  var keyed = selectedKeyed(), sides = [], keys = 0, roving = 0;
+  var doIn = mode !== "Out", doOut = mode !== "In";
+  // Every side and its eases first: the segments are measured before any key changes.
+  for (var i = 0; i < keyed.length; i++) {
+    var p = keyed[i].prop, picked = {};
+    for (var j = 0; j < keyed[i].keys.length; j++) picked[keyed[i].keys[j]] = true;
+    for (j = 0; j < keyed[i].keys.length; j++) {
+      var k = keyed[i].keys[j], before = sides.length;
+      if (p.keyRoving(k)) {
+        roving++;
+        continue;
+      }
+      // A side without a key next to it shapes no motion; Linear still sets it, for the icon.
+      var alone = !picked[k - 1] && !picked[k + 1];
+      var inSide = doIn && (k === 1 || alone || picked[k - 1]);
+      var outSide = doOut && (k === p.numKeys || alone || picked[k + 1]);
+      var s = inSide && k > 1 ? slopes(p, k - 1) : null;
+      if (s || (inSide && interpolation === LINEAR)) sides.push({ prop: p, key: k, out: false, eases: s ? eases(s, c.inSpeed, c.inInfluence) : p.keyInTemporalEase(k) });
+      s = outSide && k < p.numKeys ? slopes(p, k) : null;
+      if (s || (outSide && interpolation === LINEAR)) sides.push({ prop: p, key: k, out: true, eases: s ? eases(s, c.outSpeed, c.outInfluence) : p.keyOutTemporalEase(k) });
+      if (sides.length > before) keys++;
+    }
+  }
+  if (!sides.length) return { eased: 0, roving: roving };
+  app.beginUndoGroup(UNDO_NAME);
+  try {
+    for (var e = 0; e < sides.length; e++) easeSide(sides[e].prop, sides[e].key, sides[e].out, sides[e].eases, interpolation);
+  } finally {
+    app.endUndoGroup();
+  }
+  return { eased: keys, roving: roving };
+}
 
 // Ease the sides `mode` names ("In", "Out" or "In-Out") of every selected keyframe with the
 // bezier `b`. Returns {eased, roving, properties}: keyframes eased, selected roving keyframes

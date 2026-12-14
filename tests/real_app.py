@@ -275,6 +275,50 @@ def main(argv):
     app.ch.call("ui.click", dict(mid, count=2))
     check("a real double-click there is the full size again", app.state()["zoom"] == 1, app.state()["zoom"])
 
+    # The mouse wheel, where EffectCraft sends it to panels (from the user's note on 1.2.0: "when
+    # I have the mouse hover the presets and I use the scroll wheel it should scroll").
+    canvas = [c for c in app.tree()["root"]["children"] if c["name"] == "canvas"][0]
+    if "wheel" in canvas.get("mouse", []):
+        # Small trackpad steps (under 8 px egui passes on at once). A wheel's notch is smoothed
+        # over the next frames, and a covered window is not redrawn, so here it would arrive
+        # only in part; EffectCraft's own test of the wheel (ui_scriptui.rs) checks a notch.
+        def swipe(p, dy, steps):
+            for i in range(steps):
+                app.ch.call("ui.scroll", {"x": p["x"], "y": p["y"], "dy": dy, "source": "trackpad"})
+        if app.state()["tab"] != "easings":
+            app.click("tab:easings")
+        # A dock low enough for the presets to scroll (in a tall one they all show).
+        lowered = 0
+        side, top = app.gutters()
+        if "scroll" not in app.state()["hits"] and top:
+            app.drag_gutter(top, 0, 320, 8)
+            lowered = 320
+        check("the presets have more rows than show", "scroll" in app.state()["hits"], app.state()["size"])
+        d, base = app.dock()
+        o2 = app.origin()
+        at = app.show("tile:easings:Cubic Out")
+        swipe(at, -7, 6)
+        st = app.state()
+        check("a real swipe of 42 px over the presets shows the next row", st["scroll"] == 1 and "tile:easings:Expo Out" in st["hits"], st["scroll"])
+        check("and the panel itself did not move in its dock", app.dock()[1] == base and app.origin() == o2, (app.dock()[1], base))
+        swipe(at, 7, 6)
+        check("swiping back goes back", app.state()["scroll"] == 0 and app.dock()[1] == base, (app.state()["scroll"], app.dock()[1]))
+        mid = app.unit(app.state(), 0.5, 0.5)
+        swipe(mid, -7, 17)
+        z = app.state()["zoom"]
+        check("a swipe down over the graph zooms out", 0.6 < z < 0.75, z)
+        app.ch.call("ui.scroll", dict(mid, pinch=1.5))
+        app.nudge()
+        check("spreading two fingers zooms back in", app.state()["zoom"] == 1 or app.state()["zoom"] > z * 1.4, app.state()["zoom"])
+        swipe(mid, 7, 30)
+        check("a swipe up ends at the full size, and nothing moved", app.state()["zoom"] == 1 and app.dock()[1] == base, (app.state()["zoom"], app.dock()[1]))
+        if lowered:
+            side, top = app.gutters()
+            app.drag_gutter(top, 0, -lowered, 8)
+            check("the dock is back to its height", abs(app.dock()[0][3] - d[3] - lowered) < 1, (app.dock()[0], d))
+    else:
+        print("(this EffectCraft sends panels no wheel: the wheel checks do not apply)")
+
     # The info page, with real clicks.
     app.click("info")
     check("the i button opens the shortcuts page", app.state()["page"] == "help" and "readout" not in app.state()["hits"], app.state()["page"])

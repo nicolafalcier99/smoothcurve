@@ -2,7 +2,8 @@
 
 Compares every vendored function with the pinned copy of EffectCraft's Ease Presets.jsx
 (vendor/EasePresets.v0.24.1.jsx, SHA-256 checked first). The one allowed difference is the undo
-step's name.
+step's name. applyCurve is not compared: SmoothCurve changed which sides it eases (the note at
+the top of src/apply.js), and tests/t2_apply.jsx checks that rule.
 """
 import hashlib
 import os
@@ -11,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENDOR = os.path.join(ROOT, "vendor", "EasePresets.v0.24.1.jsx")
 VENDOR_SHA256 = "2a667cd060b34bb43f367f0df53959cefbcc399917aeb854ca05dd9eb04d1785"
 FUNCTIONS = ["curve", "finite", "sanitized", "selectedKeyed", "selectedPairs", "pathLength", "layerOf",
-             "slopes", "easeSide", "eases", "applyCurve", "captureCurve"]
+             "slopes", "easeSide", "eases", "captureCurve"]
 
 
 def function_source(text, name):

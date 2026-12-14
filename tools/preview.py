@@ -29,8 +29,11 @@ BASE = os.environ.get("SMOOTHCURVE_PREVIEW_DIR") or os.path.join(ROOT, ".preview
 CONFIG = os.path.join(BASE, "config")
 PIDFILE = os.path.join(BASE, "preview.pid")
 PORT = int(os.environ.get("SMOOTHCURVE_PREVIEW_PORT") or 9911)
-APP = "/Applications/EffectCraft.app"
+# Another build can be tried the same way (SMOOTHCURVE_PREVIEW_APP); its launcher must take the
+# settings folder it is given.
+APP = os.environ.get("SMOOTHCURVE_PREVIEW_APP") or "/Applications/EffectCraft.app"
 REAL = os.path.expanduser("~/Library/Application Support/EffectCraft")
+REALS = [REAL, os.path.expanduser("~/Library/Application Support/EffectCraft Patched")]
 
 
 class Channel:
@@ -100,13 +103,14 @@ def start():
         raise SystemExit("pid %d listens on the port but is not our preview: %s" % (pid, command_line(pid)))
     with open(PIDFILE, "w") as f:
         f.write(str(pid))
-    # The real settings folder must not know about this instance.
-    try:
-        lock = json.load(open(os.path.join(REAL, "session.lock")))
+    # The real settings folders must not know about this instance.
+    for real in REALS:
+        try:
+            lock = json.load(open(os.path.join(real, "session.lock")))
+        except (OSError, ValueError):
+            continue
         if lock.get("pid") == pid:
-            raise SystemExit("STOP: the preview wrote the real session.lock; the settings folder is not isolated")
-    except (OSError, ValueError):
-        pass
+            raise SystemExit("STOP: the preview wrote %s; the settings folder is not isolated" % os.path.join(real, "session.lock"))
     print("preview running, pid %d, port %d, settings %s" % (pid, PORT, CONFIG))
 
 

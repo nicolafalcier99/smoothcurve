@@ -102,6 +102,15 @@ fast, and several of these are already being worked on upstream.
   `mousemove` carries `screenX`/`screenY` beside the control's own coordinates, so their
   difference shows a scroll after the fact, but no event arrives while the pointer rests). So
   zoom and scrolling are drags: SmoothCurve zooms on a drag over the empty graph.
+- **Listening for `wheel` anyway costs nothing in 0.24.1.** `addEventListener` keeps a listener
+  for any name, and a host that never sends the event never calls it. SmoothCurve listens for
+  `wheel` in the form a browser's `WheelEvent` has and EffectCraft issue #3065 asks for:
+  `deltaX` / `deltaY` in pixels, positive when the content should move left / up, and a pinch as
+  a wheel with `ctrlKey` and `deltaY = -100 ln(scale)`. A test build of EffectCraft that sends it
+  this way (the panel's own scroll area left still while a control takes the wheel) scrolls the
+  presets and zooms the graph by wheel, swipe and pinch. One thing to know there: a wheel notch
+  arrives smoothed over the next frames, so a script should add up `deltaY` rather than expect
+  one event per notch.
 - There are no key events. An `edittext` reports each keystroke through `onChanging` when a
   handler is set, and its commit (Enter, or leaving the field) through `onChange`. The two cannot
   be told apart, so Enter cannot be made to mean "confirm".

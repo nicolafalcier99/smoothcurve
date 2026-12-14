@@ -36,6 +36,16 @@
   function undo() {
     app.executeCommand(app.findMenuCommandId("Undo"));
   }
+  function sidesOf(prop) {                        // every side of every key, in key order
+    var s = [];
+    for (var k = 1; k <= prop.numKeys; k++) s.push(side(prop, k, false), side(prop, k, true));
+    return s;
+  }
+  function changed(prop, was) {                   // the sides that differ from `was`, as "2 out, 3 in"
+    var now = sidesOf(prop), out = [];
+    for (var i = 0; i < now.length; i++) if (now[i] !== was[i]) out.push((Math.floor(i / 2) + 1) + (i % 2 ? " out" : " in"));
+    return out.join(", ");
+  }
 
   var US = [0.1, 0.25, 0.5, 0.75, 0.9];
   var a = solid("A");
@@ -164,6 +174,52 @@
   checkEq("one key: eased 1", r.eased, 1);
   check("one key: both of its sides changed", after[1] !== before[1] && after[2] !== before[2], after.join(" ; "));
   check("one key: the neighbours are not changed", after[0] === before[0] && after[3] === before[3], after.join(" ; "));
+  undo();
+
+  // Neighbouring selected keys in a longer run: only the segments between them change. Slow
+  // then fast on keys 1-2, then fast then slow on keys 2-3, makes an S through key 2, and the
+  // second curve leaves the first segment as it was (reported on 1.2.0).
+  var h = solid("H");
+  var run = keyed(h, h.transform.rotation, [0, 1, 2, 3], [0, 100, 200, 300]);
+  var SLOW_FAST = [0.32, 0, 0.67, 0], FAST_SLOW = [0.33, 1, 0.68, 1];
+  var was = sidesOf(run);
+  selectOnly([[run, [1, 2]]]);
+  r = applyBezier(SLOW_FAST, "In-Out");
+  checkEq("keys 1-2 of 4: eased 2", r.eased, 2);
+  checkEq("keys 1-2 of 4: only the segment between them changed", changed(run, was), "1 out, 2 in");
+  was = sidesOf(run);
+  selectOnly([[run, [2, 3]]]);
+  r = applyBezier(FAST_SLOW, "In-Out");
+  checkEq("keys 2-3 of 4: eased 2", r.eased, 2);
+  checkEq("keys 2-3 of 4: only the segment between them changed", changed(run, was), "2 out, 3 in");
+  worst = 0;
+  for (u = 0; u < US.length; u++) {
+    worst = Math.max(worst, Math.abs(run.valueAtTime(US[u], false) - bezierY(SLOW_FAST, US[u]) * 100));
+    worst = Math.max(worst, Math.abs(run.valueAtTime(1 + US[u], false) - (100 + bezierY(FAST_SLOW, US[u]) * 100)));
+  }
+  check("slow-fast then fast-slow: each segment keeps its own curve", worst <= 1, "worst error " + worst + " of 100");
+  checkNear("slow-fast then fast-slow: an S, as fast leaving key 2 as arriving", run.keyOutTemporalEase(2)[0].speed / run.keyInTemporalEase(2)[0].speed, 1, 0.02);
+
+  // The same rule for In, Out and Linear on keys 2-3.
+  was = sidesOf(run);
+  r = applyBezier(EASE, "In");
+  checkEq("keys 2-3 of 4, In: eased 1", r.eased, 1);
+  checkEq("keys 2-3 of 4, In: only the later key's incoming side", changed(run, was), "3 in");
+  undo();
+  r = applyBezier(EASE, "Out");
+  checkEq("keys 2-3 of 4, Out: eased 1", r.eased, 1);
+  checkEq("keys 2-3 of 4, Out: only the earlier key's outgoing side", changed(run, was), "2 out");
+  undo();
+  applyBezier([0, 0, 1, 1], "In-Out");
+  checkEq("keys 2-3 of 4, Linear: only the segment between them changed", changed(run, was), "2 out, 3 in");
+  undo();
+  checkEq("keys 2-3 of 4: undo restored each try", changed(run, was), "");
+
+  // Keys with no selected neighbour keep easing every side that has a key (keys 1 and 3 of 4).
+  selectOnly([[run, [1, 3]]]);
+  r = applyBezier(EASE, "In-Out");
+  checkEq("keys 1 and 3 of 4: eased 2", r.eased, 2);
+  checkEq("keys 1 and 3 of 4: each eased on every side with a neighbour", changed(run, was), "1 out, 3 in, 3 out");
   undo();
 
   // The first key has no key before it: In has nothing to ease there.

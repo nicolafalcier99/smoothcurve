@@ -36,8 +36,12 @@ EASES = """
               p.keyOutInterpolationType(k), Math.round(o.speed * 1000) / 1000, Math.round(o.influence * 1000) / 1000]); }
   return JSON.stringify(out); })()
 """ % ROT
-LIBRARY = ('{"format":"curve-library","version":1,"name":"Reels","presets":['
-           + ",".join('{"name":"Curve %02d","bezier":[0.%d,0,0.5,1]}' % (i, i + 10) for i in range(1, 15)) + "]}")
+def library(n):
+    return ('{"format":"curve-library","version":1,"name":"Reels","presets":['
+            + ",".join('{"name":"Curve %02d","bezier":[%.2f,0,0.5,1]}' % (i, (i + 10) / 100) for i in range(1, n + 1)) + "]}")
+
+
+LIBRARY = library(14)
 
 
 def bezier_y(b, u):
@@ -108,10 +112,10 @@ def curve_extent(b):
 ACCENT = (0.29, 0.56, 1)
 
 
-def import_reels(p):
+def import_reels(p, text=LIBRARY):
     p.click("more")
     p.click("menu:4")
-    p.set("libraryText", LIBRARY)
+    p.set("libraryText", text)
     p.click("sheet:import")
 
 
@@ -287,6 +291,31 @@ def easing_tiles(p):
     return sorted(h["id"] for h in p.state()["hits"] if h["id"].startswith("tile:easings:"))
 
 
+def t_mine_like_easings(c):
+    """From the user's report after the Flow import: the built-in easings show nine tiles a row,
+    your own curves showed four wide, low tiles. They now have the same columns and tiles."""
+    with P.Session() as s:
+        p = P.Panel(s)
+        for size in ((300, 720), (250, 560), (760, 420), (420, 1000)):
+            p.resize(*size)
+            p.click("tab:easings")
+            ref = p.rect("tile:easings:Sine In")
+            per_row = len({h["x"] for h in p.state()["hits"] if h["id"].startswith("tile:easings:") and h["id"] != "tile:easings:Linear"})
+            if not p.has("tile:mine:Curve 01"):
+                import_reels(p)
+            p.click("tab:mine")
+            mine = [h for h in p.state()["hits"] if h["id"].startswith("tile:mine:")]
+            c.ok("%dx%d: your curves show" % size, len(mine) >= per_row, len(mine))
+            if not mine:
+                continue
+            top = min(h["y"] for h in mine)
+            c.eq("%dx%d: as many columns as the easings" % size, len([h for h in mine if h["y"] == top]), per_row)
+            # (1 px apart when only one of the two grids needs a scroll bar)
+            c.ok("%dx%d: the same tile width" % size, abs(mine[0]["w"] - ref["w"]) <= 1, (mine[0]["w"], ref["w"]))
+            c.ok("%dx%d: not stretched" % size, mine[0]["h"] <= mine[0]["w"] + 0.5 and mine[0]["h"] >= ref["h"] - 0.5, (mine[0], ref))
+            c.ok("%dx%d: inside the grid" % size, max(h["x"] + h["w"] for h in mine) <= size[0], mine)
+
+
 def t_graph_first(c):
     """From the user's second report: the graph comes before the presets. Its 0..1 box is never
     lower than it is wide; the presets keep fewer rows and scroll."""
@@ -359,7 +388,7 @@ def t_graph_first(c):
         p.resize(300, 720)
         import_reels(p)
         mine = [h for h in p.state()["hits"] if h["id"].startswith("tile:mine:")]
-        c.eq("two rows of your own curves", len(mine), 6)
+        c.eq("two rows of your own curves", len({h["y"] for h in mine}), 2)
 
 
 def t_zoom(c):
@@ -507,6 +536,76 @@ def t_zoom_drag(c):
         kept = p.state()["zoom"]
         s.cmd("scriptui.close", {"window": p.window})
         c.eq("the zoom a drag ended on is kept", P.Panel(s).state()["zoom"], kept)
+
+
+def t_wheel(c):
+    """From the user's note on 1.2.0 ("when I have the mouse hover the presets and I use the scroll
+    wheel it should scroll"): the wheel over the presets scrolls them, over the graph it zooms, and
+    so does a pinch. EffectCraft 0.24.1 sends panels no wheel: there the panel still works and
+    only the drags scroll; an EffectCraft that sends `wheel` gets the rest of these checks."""
+    with P.Session() as s:
+        p = P.Panel(s)
+        mid = p.to_px(0.5, 0.5)
+        try:
+            p.mouse("wheel", mid[0], mid[1])
+        except RuntimeError as e:
+            c.ok("this EffectCraft sends no wheel to panels (0.24.1): the panel asks for none it would get",
+                 "unknown mouse event" in str(e) and "wheel" not in p.control("canvas").get("mouse", []), str(e)[:200])
+            return
+        c.ok("the panel listens for the wheel", "wheel" in p.control("canvas")["mouse"], p.control("canvas")["mouse"])
+        st = p.state()
+        well, graph, before, first = st["well"], st["graph"], st["bezier"], easing_tiles(p)
+        x, y = p.centre("tile:easings:Cubic Out")
+        p.mouse("wheel", x, y, deltaY=40)
+        c.ok("one notch down over the presets shows the next row", p.state()["scroll"] == 1 and p.has("tile:easings:Expo Out"), (p.state()["scroll"], easing_tiles(p)))
+        st = p.state()
+        c.eq("and leaves the graph and the curve alone", (st["well"], st["graph"], st["zoom"], st["bezier"]), (well, graph, 1, before))
+        p.mouse("wheel", x, y, deltaY=-40)
+        c.eq("one notch up goes back", p.state()["scroll"], 0)
+        for _ in range(3):
+            p.mouse("wheel", x, y, deltaY=10)
+        c.eq("a trackpad's small steps wait for a row's worth", p.state()["scroll"], 0)
+        p.mouse("wheel", x, y, deltaY=10)
+        c.eq("and 40 pixels of them is a row", p.state()["scroll"], 1)
+        p.mouse("wheel", x, y, deltaY=400)
+        c.eq("a long scroll down stops at the last row", (p.state()["scroll"], p.has("tile:easings:Back In-Out")), (1, True))
+        p.mouse("wheel", x, y, deltaY=-1000)
+        c.eq("a long scroll up stops at the top", (p.state()["scroll"], easing_tiles(p)), (0, first))
+        p.mouse("wheel", x, y, deltaY=-200)
+        p.mouse("wheel", x, y, deltaY=40)
+        c.eq("scrolling on past the top is not kept: the next notch down moves at once", p.state()["scroll"], 1)
+        p.mouse("wheel", x, y, deltaY=-40)
+        p.mouse("wheel", x, y, deltaY=40, ctrlKey=True)
+        c.eq("a pinch over the presets scrolls nothing", (p.state()["scroll"], p.state()["zoom"]), (0, 1))
+        # Over the graph: the wheel zooms, a pinch follows the fingers.
+        p.mouse("wheel", mid[0], mid[1], deltaY=300)
+        c.near("the wheel down over the graph zooms out", p.state()["zoom"], 0.368, 0.002)
+        p.mouse("wheel", mid[0], mid[1], deltaY=-1000)
+        c.eq("and up zooms back in, to the full size and no further", p.state()["zoom"], 1)
+        # A trackpad or a pinch sends steps of a few pixels: from the full size they zoom out too.
+        for _ in range(3):
+            p.mouse("wheel", mid[0], mid[1], deltaY=2)
+        c.ok("a trackpad's small steps zoom out from the full size", p.state()["zoom"] < 0.99, p.state()["zoom"])
+        for _ in range(3):
+            p.mouse("wheel", mid[0], mid[1], deltaY=-2, ctrlKey=True)
+        c.eq("and small steps back in end at exactly the full size", p.state()["zoom"], 1)
+        p.mouse("wheel", mid[0], mid[1], deltaY=1, ctrlKey=True)
+        c.ok("a pinch of one pixel zooms out too", p.state()["zoom"] < 1, p.state()["zoom"])
+        p.mouse("wheel", mid[0], mid[1], deltaY=-1000)
+        mid = p.to_px(0.5, 0.5)
+        p.mouse("wheel", mid[0], mid[1], deltaY=69.3147, ctrlKey=True)
+        c.near("pinching to half the size makes the box half as big", p.state()["zoom"], 0.5, 0.001)
+        c.eq("zooming scrolls no preset and changes no curve", (p.state()["scroll"], p.state()["bezier"]), (0, before))
+        hx, hy = p.handle(1)
+        p.mouse("wheel", hx, hy, deltaY=3000)
+        c.eq("over a handle it zooms too, down to the smallest size", p.state()["zoom"], 0.17)
+        time.sleep(0.6)
+        s.cmd("script.runTasks")
+        c.eq("the zoom is kept once the wheel stops", P.Panel(s).state()["zoom"], 0.17)
+        p.click("info")
+        z = p.state()["zoom"]
+        p.mouse("wheel", mid[0], mid[1], deltaY=-300)
+        c.eq("on the info page the wheel does nothing", p.state()["zoom"], z)
 
 
 def t_zoom_hold(c):
@@ -1303,15 +1402,16 @@ def t_search_scroll(c):
     with P.Session() as s:
         p = P.Panel(s)
         c.ok("no search box for an empty library", not p.has("find"))
-        import_reels(p)
+        # Forty curves: more rows than the grid shows, nine to a row.
+        import_reels(p, library(40))
         c.ok("a search box once the library is long", p.has("find") and "Find" in p.painted())
         tiles = lambda: sorted(h["id"] for h in p.state()["hits"] if h["id"].startswith("tile:mine:"))
         first = tiles()
-        c.ok("the list scrolls: not all 14 fit", 0 < len(first) < 14 and p.has("scroll"), first)
+        c.ok("the list scrolls: not all 40 fit", 0 < len(first) < 40 and p.has("scroll"), first)
         r = p.rect("scroll")
         p.drag((r["x"] + r["w"] / 2, r["y"] + 4), (r["x"] + r["w"] / 2, r["y"] + r["h"] - 2))
         c.ok("dragging the bar scrolls", p.state()["scroll"] > 0 and tiles() != first, (p.state()["scroll"], tiles()))
-        c.ok("the last curve is reachable", p.has("tile:mine:Curve 14"))
+        c.ok("the last curve is reachable", p.has("tile:mine:Curve 40"))
         p.set("search", "curve 0", changing=True)
         c.eq("typing filters at once", tiles(), ["tile:mine:Curve 0%d" % i for i in range(1, 10)][:len(tiles())])
         p.set("search", "CURVE 13", changing=True)
@@ -1386,7 +1486,7 @@ def t_odd_input(c):
         c.ok("Apply after an undo elsewhere still answers", len(p.state()["status"]) > 5)
 
 
-TESTS = [t_start, t_drag, t_fixed_grid, t_graph_first, t_zoom, t_zoom_drag, t_zoom_hold, t_help, t_entry_window, t_apply_as_drawn, t_sides, t_nothing_selected, t_readout, t_modifiers, t_lock_toggles, t_presets,
+TESTS = [t_start, t_drag, t_fixed_grid, t_mine_like_easings, t_graph_first, t_zoom, t_zoom_drag, t_wheel, t_zoom_hold, t_help, t_entry_window, t_apply_as_drawn, t_sides, t_nothing_selected, t_readout, t_modifiers, t_lock_toggles, t_presets,
          t_auto_apply, t_hover, t_from_keys, t_layouts, t_library, t_export_import, t_restart, t_earlier_name, t_search_scroll, t_motion, t_odd_input]
 
 

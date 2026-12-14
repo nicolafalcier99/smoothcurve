@@ -14,7 +14,9 @@ Third-party material
   the pinned copy they are checked against, vendor/EasePresets.v0.24.1.jsx. From EffectCraft's
   bundled panel "Ease Presets.jsx" (extensions/scriptui-panels/Ease Presets.jsx, tag v0.24.1,
   https://github.com/storytold/effectcraft). Copyright (c) 2026 ArtCraft Team and the EffectCraft
-  contributors. MIT OR Apache-2.0. One change: the name of the undo step.
+  contributors. MIT OR Apache-2.0. One change: the name of the undo step. applyCurve, just after
+  them, is the upstream function with one more change: when a selected keyframe's neighbour is
+  selected too, it eases only the segments between selected keyframes.
 
 - The 24 easing curves in src/core.js: the cubic-bezier values of Robert Penner's easing
   functions as listed by easings.net and published in postcss-easings
